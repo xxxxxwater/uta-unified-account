@@ -84,6 +84,7 @@ sequenceDiagram
     C->>R: account_id
     R->>D: 在同一只读事务中读取快照与事件
     D-->>R: 账户快照、版本 0 创世状态与后续命令、回执
+    R->>R: 核对版本 0 创世事件和回执
     loop 每个后续事件
         R->>R: 检查 expected_version 与连续版本
         R->>T: 原 command_id、command、记录的 evaluated_at
@@ -94,7 +95,7 @@ sequenceDiagram
     R-->>C: account_id、version、events_verified 或错误
 ```
 
-回放在同一只读事务内获取快照与事件，关闭事务后使用命令原来的决策时间重算，避免重启后把历史行情误判为过期。结果返回此次核对的账户版本，后续提交会在下次回放中核对。核对范围是当前模型、参数与已记录的命令和快照之间的一致性。
+回放在同一只读事务内获取快照与事件，关闭事务后先校验创世事件及其回执，再用命令原来的决策时间重算，避免重启后把历史行情误判为过期。结果返回此次核对的账户版本，后续提交会在下次回放中核对。核对范围是当前模型、参数与已记录的命令和快照之间的一致性。外部行情与会计真实性需独立核验。
 
 下面的第二条命令使用保留下来的数据库、账户和相同分片数。实现见 [Simulator.verify_replay](../uta/simulator.py) 和 [Store.read_for_replay](../uta/store.py)。
 
