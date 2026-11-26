@@ -1,6 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+import json
 from pathlib import Path
 import sqlite3
 from tempfile import TemporaryDirectory
@@ -154,6 +155,33 @@ class SimulatorTests(unittest.TestCase):
 
                 with self.assertRaisesRegex(SimulatorError, "receipt differs at version 0"):
                     self.sim.verify_replay("account")
+
+    def test_replay_rejects_wrong_json_types_in_later_receipts(self):
+        receipt = self.perform("tick", type="mark_and_liquidate",
+                               prices={"USD": "1", "BTC": "60000", "ETH": "3000"},
+                               marks={"BTC-PERP": "60000", "ETH-PERP": "3000"})
+        self.assertIs(receipt["liquidation_pending"], False)
+        for field, replacement in (("version", True), ("liquidation_pending", 0)):
+            with self.subTest(field=field):
+                altered = dict(receipt, **{field: replacement})
+                with sqlite3.connect(self.path) as db:
+                    db.execute("UPDATE uta_events SET result = ? WHERE account_id = ? AND version = 1",
+                               (json.dumps(altered), "account"))
+                with self.assertRaisesRegex(SimulatorError, "receipt differs at version 1"):
+                    self.sim.verify_replay("account")
+
+    def test_replay_rejects_wrong_json_type_in_imported_source_version(self):
+        view = self.sim.import_classic("imported", {
+            "account_id": "old", "version": 1, "captured_at": self.now.isoformat(),
+            "compartments": {"spot": {"balances": []}, "margin": {"balances": []},
+                             "futures": {"balances": [], "positions": []}},
+        })
+        view["state"]["source"]["version"] = True
+        with sqlite3.connect(self.path) as db:
+            db.execute("UPDATE uta_accounts SET snapshot = ? WHERE account_id = ?",
+                       (json.dumps(view["state"]), "imported"))
+        with self.assertRaisesRegex(SimulatorError, "snapshot differs"):
+            self.sim.verify_replay("imported")
 
     def test_fifo_partial_fills_and_reversal_keep_exact_cost(self):
         self.place("buy-A", "0.03", "60000", "0")

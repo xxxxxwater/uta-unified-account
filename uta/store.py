@@ -57,6 +57,11 @@ def _encode(value: JsonObject) -> str:
         raise StoreError("snapshot, command and result must be valid JSON") from exc
 
 
+def same_json(left: JsonObject, right: JsonObject) -> bool:
+    """Use the store's canonical encoding so booleans remain distinct from numbers."""
+    return _encode(left) == _encode(right)
+
+
 def _decode(value: str) -> JsonObject:
     try:
         decoded = json.loads(value)
