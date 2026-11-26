@@ -61,6 +61,22 @@ class LedgerTests(unittest.TestCase):
             self.ledger.post("large", postings)
             self.assertEqual(self.ledger.balance("b", "USDT"), D("12345678901234567890.123456"))
 
+    def test_replay_restores_wide_settlement_postings_at_the_original_limit(self):
+        scales = {"USD": 18}
+        ledger = Ledger(scales, unit_digits=60)
+        amount = D("100000000000000000000.000000000000000001")
+        postings = [Posting("user_net_usd", "USD", amount.copy_negate()),
+                    Posting("simulated_clearing", "USD", amount)]
+        event = ledger.post("close", postings)
+
+        with self.assertRaises(LedgerError):
+            Ledger.replay(scales, ledger.journal())
+        restored = Ledger.replay(scales, ledger.journal(), unit_digits=60)
+        self.assertEqual(restored.balance("user_net_usd", "USD"), amount.copy_negate())
+        self.assertEqual(restored.balance("simulated_clearing", "USD"), amount)
+        self.assertEqual(restored.post("close", postings), event)
+        self.assertEqual(restored.journal(), ledger.journal())
+
     def test_replay_rejects_gaps_and_duplicate_ids(self):
         one = self.ledger.post("x", self.transfer())
         with self.assertRaises(LedgerError):

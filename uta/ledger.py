@@ -137,8 +137,10 @@ class Ledger:
             return tuple(self._events)
 
     @classmethod
-    def replay(cls, scales: Mapping[str, int], events: Sequence[JournalEvent]) -> Ledger:
-        result = cls(scales)
+    def replay(cls, scales: Mapping[str, int], events: Sequence[JournalEvent], *,
+               unit_digits: int = 38) -> Ledger:
+        """Restore a journal using its original asset scales and minor-unit digit limit."""
+        result = cls(scales, unit_digits=unit_digits)
         for expected, event in enumerate(events, 1):
             if not isinstance(event, JournalEvent) or event.sequence != expected:
                 raise LedgerError("journal sequence is missing or out of order")
