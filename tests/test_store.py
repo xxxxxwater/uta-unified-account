@@ -5,6 +5,7 @@ import sqlite3
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from pathlib import Path
 from threading import Barrier
 
@@ -185,6 +186,34 @@ class ShardedStoreTests(unittest.TestCase):
         self.assertFalse(missing_shard.exists())
         with self.assertRaises(StoreError):
             ShardedStore(self.path, shards=4)
+
+    def test_ready_layout_does_not_recreate_an_incomplete_shard(self):
+        store = ShardedStore(self.path, shards=2)
+        store.create("customer", {"units": 2})
+        command = {"type": "increment"}
+        receipt = store.apply("customer", "deposit", 0, command, add_one)
+        index = int(hashlib.sha256(b"customer").hexdigest(), 16) % 2
+        shard = store.directory / f"shard-{index:02d}.sqlite3"
+        original = shard.read_bytes()
+
+        shard.write_bytes(b"")
+        with self.assertRaises(StoreError):
+            ShardedStore(self.path, shards=2)
+        self.assertEqual(shard.read_bytes(), b"")
+
+        shard.write_bytes(original)
+        with closing(sqlite3.connect(shard)) as db:
+            db.execute("DROP TABLE uta_events")
+        with self.assertRaises(StoreError):
+            ShardedStore(self.path, shards=2)
+        with closing(sqlite3.connect(shard)) as db:
+            self.assertIsNone(db.execute("SELECT name FROM sqlite_master WHERE name = 'uta_events'").fetchone())
+
+        shard.write_bytes(original)
+        reopened = ShardedStore(self.path, shards=2)
+        self.assertEqual(reopened.read("customer"), {"units": 3, "version": 1})
+        self.assertEqual(reopened.apply("customer", "deposit", 0, command,
+                                       lambda _: self.fail("restored receipt must replay")), receipt)
 
     def test_independent_shards_can_write_while_same_account_conflicts(self):
         store = ShardedStore(self.path, shards=2)

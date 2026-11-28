@@ -80,7 +80,7 @@ sequenceDiagram
 
 ## 批量提交与账户分片
 
-`Simulator` 在 `shards=1` 时使用单个 `Store`；`shards=2..64` 时使用 `ShardedStore`。路由为 `int(SHA256(account_id), 16) % shards`，记录在分片目录的 `manifest.sqlite3` 中。分片数和路由在首次创建后固定；重开必须提供相同配置，不支持在线重新分片。
+`Simulator` 在 `shards=1` 时使用单个 `Store`；`shards=2..64` 时使用 `ShardedStore`。路由为 `int(SHA256(account_id), 16) % shards`，记录在分片目录的 `manifest.sqlite3` 中。分片数和路由在首次创建后固定；重开必须提供相同配置，不支持在线重新分片。清单标记就绪后，重开会检查每个分片的账户表与事件表能否读取。文件缺失、空文件或缺少所需表和列都会导致打开失败。
 
 ```mermaid
 flowchart TD

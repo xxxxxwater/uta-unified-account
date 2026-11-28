@@ -122,11 +122,20 @@ class Store:
     expected version together so retries recover the original result.
     """
 
-    def __init__(self, path: str | os.PathLike[str]):
+    def __init__(self, path: str | os.PathLike[str], *, initialize: bool = True):
         self.path = _path(path)
         if self.path.with_name(self.path.name + ".shards").exists():
             raise StoreConflict("a shard directory already exists at this path; open with the stored shard count")
-        with _transaction(self.path, write=True, initialize=True, enable_wal=True) as db:
+        if not initialize:
+            # A ready manifest promises a previously initialized shard. Check
+            # its tables before any WAL setup can modify an incomplete file.
+            with self._connection() as db:
+                db.execute("SELECT account_id, version, snapshot FROM uta_accounts LIMIT 0")
+                db.execute("""SELECT account_id, version, command_id, expected_version, command, result, created_at
+                              FROM uta_events LIMIT 0""")
+        with _transaction(self.path, write=True, initialize=initialize, enable_wal=True) as db:
+            if not initialize:
+                return
             db.execute("""
                 CREATE TABLE IF NOT EXISTS uta_accounts (
                     account_id TEXT PRIMARY KEY NOT NULL,
@@ -339,7 +348,7 @@ class ShardedStore:
             ready = db.execute("SELECT ready FROM layout WHERE id = 1").fetchone()[0]
             if ready and any(not path.is_file() for path in paths):
                 raise StoreError("one or more configured shard files are missing")
-            self._stores = tuple(Store(path) for path in paths)
+            self._stores = tuple(Store(path, initialize=not ready) for path in paths)
             if not ready:
                 db.execute("UPDATE layout SET ready = 1 WHERE id = 1")
 
